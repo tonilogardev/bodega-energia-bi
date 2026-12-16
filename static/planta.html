@@ -1,0 +1,488 @@
+<!DOCTYPE html>
+<html lang="es" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Plano de Planta SCADA — Bodega Energía BI</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <link rel="stylesheet" href="/styles.css" />
+  <style>
+    @keyframes flowDash {
+      to {
+        stroke-dashoffset: -24;
+      }
+    }
+    .power-flow {
+      stroke-dasharray: 8 4;
+      animation: flowDash 1.1s linear infinite;
+    }
+    .meter-node {
+      cursor: pointer;
+      transition: transform 0.15s ease, filter 0.15s ease;
+    }
+    .meter-node:hover {
+      filter: brightness(1.18);
+    }
+    .meter-node.selected rect.node-box {
+      stroke: #f43f5e;
+      stroke-width: 2.5;
+    }
+  </style>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen antialiased selection:bg-rose-600/30">
+  <!-- Barra superior -->
+  <header class="sticky top-0 z-30 border-b border-slate-800/80 bg-slate-950/90 backdrop-blur-md">
+    <div class="max-w-[1520px] mx-auto px-4 sm:px-6 py-3.5 flex flex-wrap items-center justify-between gap-4">
+      <div class="flex items-center gap-3">
+        <a href="/" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-800 text-xs font-medium text-slate-200 transition">
+          <i data-lucide="arrow-left" class="w-3.5 h-3.5 text-rose-400"></i>
+          Volver al Dashboard
+        </a>
+        <div>
+          <div class="flex items-center gap-2">
+            <h1 class="text-lg font-bold tracking-tight text-white">Plano Energético de Planta (SCADA · SQL)</h1>
+            <span class="px-2 py-0.5 text-[11px] font-medium rounded-full bg-cyan-500/15 text-cyan-300 border border-cyan-500/30">
+              Lectura en Vivo
+            </span>
+          </div>
+          <p class="text-xs text-slate-400">
+            Estación MT/BT · 2 Subestaciones Solares · Línea de Producción · Fermentación · Sala de Barricas
+          </p>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2.5">
+        <div class="inline-flex rounded-lg bg-slate-900 p-1 border border-slate-800" id="rangeSelector">
+          <button data-days="1" class="range-btn px-3 py-1.5 text-xs font-medium rounded-md text-slate-400 hover:text-white transition">24h</button>
+          <button data-days="7" class="range-btn active px-3 py-1.5 text-xs font-medium rounded-md bg-rose-600 text-white shadow transition">7 Días</button>
+          <button data-days="30" class="range-btn px-3 py-1.5 text-xs font-medium rounded-md text-slate-400 hover:text-white transition">30 Días</button>
+        </div>
+        <button id="refreshBtn" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-rose-600 hover:bg-rose-500 text-xs font-medium text-white transition">
+          <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+          Actualizar SQL
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-[1520px] mx-auto px-4 sm:px-6 py-5 grid grid-cols-1 xl:grid-cols-12 gap-5">
+    <!-- Plano arquitectónico SVG interactivo -->
+    <section class="xl:col-span-9 bg-slate-900/90 border border-slate-800 rounded-2xl p-4 flex flex-col">
+      <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+        <div class="flex flex-wrap items-center gap-4 text-xs text-slate-300">
+          <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-cyan-400"></span> Red MT/BT (ENT-001)</span>
+          <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-amber-400"></span> Solar (SOL-001 / SOL-002)</span>
+          <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-rose-500"></span> Consumo Bodega (BOD-01..20)</span>
+          <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-emerald-400"></span> Estado OK</span>
+          <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-amber-300"></span> Pico / Alerta</span>
+        </div>
+        <span class="text-[11px] text-slate-400">Haz clic en cualquier punto para ver sus variables SQL</span>
+      </div>
+
+      <div class="w-full overflow-x-auto rounded-xl bg-slate-950 border border-slate-800/80 p-2">
+        <svg id="plantSvg" viewBox="0 0 1320 760" class="w-full min-w-[980px] h-auto select-none">
+          <defs>
+            <pattern id="gridPattern" width="40" height="40" patternUnits="userSpaceOnUse">
+              <path d="M 40 0 L 0 0 0 40" fill="none" stroke="rgba(148,163,184,0.06)" stroke-width="1"/>
+            </pattern>
+            <linearGradient id="tankGrad" x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0%" stop-color="#334155"/>
+              <stop offset="45%" stop-color="#64748b"/>
+              <stop offset="100%" stop-color="#1e293b"/>
+            </linearGradient>
+            <linearGradient id="solarGrad" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stop-color="#1e3a8a"/>
+              <stop offset="100%" stop-color="#0f172a"/>
+            </linearGradient>
+          </defs>
+
+          <!-- Fondo cuadrícula CAD -->
+          <rect width="1320" height="760" fill="url(#gridPattern)" rx="12" />
+
+          <!-- ==================== NIVEL SUPERIOR: ACOMETIDA MT/BT Y 2 PLANTAS SOLARES ==================== -->
+          <!-- Líneas de flujo eléctrico hacia Barra Principal (CGBT) -->
+          <path d="M 210 155 L 210 198 L 660 198" fill="none" stroke="#06b6d4" stroke-width="3" class="power-flow" />
+          <path d="M 650 155 L 650 198" fill="none" stroke="#f59e0b" stroke-width="3" class="power-flow" />
+          <path d="M 1090 155 L 1090 198 L 660 198" fill="none" stroke="#f97316" stroke-width="3" class="power-flow" />
+
+          <!-- Barra General de Baja Tensión (400V) -->
+          <rect x="180" y="192" width="960" height="12" rx="6" fill="#1e293b" stroke="#475569" stroke-width="1.5"/>
+          <text x="660" y="201" text-anchor="middle" fill="#e2e8f0" font-size="9" font-weight="bold">BARRA GENERAL BAJA TENSIÓN (400 V AC) — DISTRIBUCIÓN A PLANTA</text>
+
+          <!-- Bajantes de Barra a las 3 Naves -->
+          <line x1="280" y1="204" x2="280" y2="238" stroke="#f43f5e" stroke-width="2.5" class="power-flow"/>
+          <line x1="740" y1="204" x2="740" y2="238" stroke="#f43f5e" stroke-width="2.5" class="power-flow"/>
+          <line x1="1120" y1="204" x2="1120" y2="238" stroke="#10b981" stroke-width="2" class="power-flow"/>
+
+          <!-- 1. ESTACIÓN MEDIA A BAJA TENSIÓN (ENT-001) -->
+          <g class="meter-node" data-code="ENT-001">
+            <rect class="node-box" x="30" y="22" width="360" height="133" rx="14" fill="#082f49" fill-opacity="0.55" stroke="#06b6d4" stroke-width="1.8"/>
+            <text x="48" y="45" fill="#22d3ee" font-size="11" font-weight="bold">ESTACIÓN MEDIA → BAJA TENSIÓN (20 kV / 400 V)</text>
+            <text x="48" y="61" fill="#94a3b8" font-size="10">Acometida General Compañía · ENT-001</text>
+            <!-- Símbolo transformador MT/BT -->
+            <circle cx="82" cy="105" r="18" fill="none" stroke="#38bdf8" stroke-width="2.2"/>
+            <circle cx="106" cy="105" r="18" fill="none" stroke="#22d3ee" stroke-width="2.2"/>
+            <text x="72" y="109" fill="#bae6fd" font-size="9" font-weight="bold">MT</text>
+            <text x="98" y="109" fill="#bae6fd" font-size="9" font-weight="bold">BT</text>
+            <!-- Lectura viva -->
+            <rect x="145" y="76" width="225" height="62" rx="8" fill="#0f172a" stroke="#1e293b"/>
+            <text x="158" y="96" fill="#94a3b8" font-size="10">Última lectura / Potencia:</text>
+            <text id="svg-val-ENT-001" x="158" y="117" fill="#22d3ee" font-size="15" font-weight="bold">-- kWh</text>
+            <text id="svg-sub-ENT-001" x="158" y="131" fill="#cbd5e1" font-size="10">Cos φ: -- | -- V</text>
+            <circle id="svg-dot-ENT-001" cx="354" cy="92" r="5" fill="#10b981"/>
+          </g>
+
+          <!-- 2. INSTALACIÓN SOLAR 1 (SOL-001) -->
+          <g class="meter-node" data-code="SOL-001">
+            <rect class="node-box" x="450" y="22" width="400" height="133" rx="14" fill="#451a03" fill-opacity="0.45" stroke="#f59e0b" stroke-width="1.8"/>
+            <text x="468" y="45" fill="#fbbf24" font-size="11" font-weight="bold">PLANTA SOLAR 1 — CUBIERTA PRODUCCIÓN (165 kWp)</text>
+            <text x="468" y="61" fill="#94a3b8" font-size="10">Inversores FV · SOL-001</text>
+            <!-- Dibujo paneles solares -->
+            <g transform="translate(468,75)">
+              <rect width="74" height="58" rx="4" fill="url(#solarGrad)" stroke="#fbbf24" stroke-width="1.2"/>
+              <line x1="25" y1="0" x2="25" y2="58" stroke="#60a5fa" stroke-opacity="0.45"/>
+              <line x1="50" y1="0" x2="50" y2="58" stroke="#60a5fa" stroke-opacity="0.45"/>
+              <line x1="0" y1="19" x2="74" y2="19" stroke="#60a5fa" stroke-opacity="0.45"/>
+              <line x1="0" y1="38" x2="74" y2="38" stroke="#60a5fa" stroke-opacity="0.45"/>
+            </g>
+            <rect x="556" y="76" width="276" height="62" rx="8" fill="#0f172a" stroke="#1e293b"/>
+            <text x="570" y="96" fill="#94a3b8" font-size="10">Generación actual / Total periodo:</text>
+            <text id="svg-val-SOL-001" x="570" y="117" fill="#fbbf24" font-size="15" font-weight="bold">-- kWh</text>
+            <text id="svg-sub-SOL-001" x="570" y="131" fill="#cbd5e1" font-size="10">Pico: -- kW | Cos φ: --</text>
+            <circle id="svg-dot-SOL-001" cx="816" cy="92" r="5" fill="#10b981"/>
+          </g>
+
+          <!-- 3. INSTALACIÓN SOLAR 2 (SOL-002) -->
+          <g class="meter-node" data-code="SOL-002">
+            <rect class="node-box" x="890" y="22" width="400" height="133" rx="14" fill="#431407" fill-opacity="0.45" stroke="#f97316" stroke-width="1.8"/>
+            <text x="908" y="45" fill="#fb923c" font-size="11" font-weight="bold">PLANTA SOLAR 2 — MARQUESINAS Y ALMACÉN (100 kWp)</text>
+            <text x="908" y="61" fill="#94a3b8" font-size="10">Inversores FV · SOL-002</text>
+            <g transform="translate(908,75)">
+              <rect width="74" height="58" rx="4" fill="url(#solarGrad)" stroke="#fb923c" stroke-width="1.2"/>
+              <line x1="25" y1="0" x2="25" y2="58" stroke="#60a5fa" stroke-opacity="0.45"/>
+              <line x1="50" y1="0" x2="50" y2="58" stroke="#60a5fa" stroke-opacity="0.45"/>
+              <line x1="0" y1="19" x2="74" y2="19" stroke="#60a5fa" stroke-opacity="0.45"/>
+              <line x1="0" y1="38" x2="74" y2="38" stroke="#60a5fa" stroke-opacity="0.45"/>
+            </g>
+            <rect x="996" y="76" width="276" height="62" rx="8" fill="#0f172a" stroke="#1e293b"/>
+            <text x="1010" y="96" fill="#94a3b8" font-size="10">Generación actual / Total periodo:</text>
+            <text id="svg-val-SOL-002" x="1010" y="117" fill="#fb923c" font-size="15" font-weight="bold">-- kWh</text>
+            <text id="svg-sub-SOL-002" x="1010" y="131" fill="#cbd5e1" font-size="10">Pico: -- kW | Cos φ: --</text>
+            <circle id="svg-dot-SOL-002" cx="1256" cy="92" r="5" fill="#10b981"/>
+          </g>
+
+          <!-- ==================== NAVE 1: LÍNEA DE PRODUCCIÓN ==================== -->
+          <rect x="30" y="238" width="500" height="498" rx="16" fill="#0f172a" stroke="#334155" stroke-width="1.8"/>
+          <text x="48" y="264" fill="#f43f5e" font-size="13" font-weight="bold">1. NAVE LÍNEA DE PRODUCCIÓN Y SERVICIOS</text>
+          <text x="48" y="280" fill="#94a3b8" font-size="10">Recepción de uva, prensado, embotellado y auxiliares</text>
+
+          <!-- Cinta / flujo de proceso -->
+          <path d="M 105 345 L 250 345 L 250 420 L 405 420" fill="none" stroke="#475569" stroke-width="2" stroke-dasharray="4 4"/>
+
+          <!-- Nodos de Producción -->
+          <g class="meter-node" data-code="BOD-01">
+            <rect class="node-box" x="48" y="300" width="142" height="72" rx="10" fill="#1e293b" stroke="#475569"/>
+            <text x="58" y="319" fill="#fda4af" font-size="10" font-weight="bold">BOD-01 · Recepción</text>
+            <text x="58" y="333" fill="#94a3b8" font-size="9">Despalilladora</text>
+            <text id="svg-val-BOD-01" x="58" y="356" fill="#ffffff" font-size="13" font-weight="bold">-- kWh</text>
+            <circle id="svg-dot-BOD-01" cx="176" cy="316" r="4.5" fill="#10b981"/>
+          </g>
+
+          <g class="meter-node" data-code="BOD-02">
+            <rect class="node-box" x="206" y="300" width="142" height="72" rx="10" fill="#1e293b" stroke="#475569"/>
+            <text x="216" y="319" fill="#fda4af" font-size="10" font-weight="bold">BOD-02 · Prensas</text>
+            <text x="216" y="333" fill="#94a3b8" font-size="9">Prensas Neumáticas</text>
+            <text id="svg-val-BOD-02" x="216" y="356" fill="#ffffff" font-size="13" font-weight="bold">-- kWh</text>
+            <circle id="svg-dot-BOD-02" cx="334" cy="316" r="4.5" fill="#10b981"/>
+          </g>
+
+          <g class="meter-node" data-code="BOD-03">
+            <rect class="node-box" x="364" y="300" width="148" height="72" rx="10" fill="#1e293b" stroke="#475569"/>
+            <text x="374" y="319" fill="#fda4af" font-size="10" font-weight="bold">BOD-03 · Trasiego</text>
+            <text x="374" y="333" fill="#94a3b8" font-size="9">Bombas de Pasta</text>
+            <text id="svg-val-BOD-03" x="374" y="356" fill="#ffffff" font-size="13" font-weight="bold">-- kWh</text>
+            <circle id="svg-dot-BOD-03" cx="498" cy="316" r="4.5" fill="#10b981"/>
+          </g>
+
+          <g class="meter-node" data-code="BOD-09">
+            <rect class="node-box" x="48" y="392" width="222" height="78" rx="10" fill="#1e293b" stroke="#475569"/>
+            <text x="60" y="412" fill="#fda4af" font-size="10" font-weight="bold">BOD-09 · Línea Embotellado</text>
+            <text x="60" y="426" fill="#94a3b8" font-size="9">Llenadora, Taponadora y Encorchado</text>
+            <text id="svg-val-BOD-09" x="60" y="452" fill="#ffffff" font-size="14" font-weight="bold">-- kWh</text>
+            <circle id="svg-dot-BOD-09" cx="254" cy="408" r="4.5" fill="#10b981"/>
+          </g>
+
+          <g class="meter-node" data-code="BOD-10">
+            <rect class="node-box" x="288" y="392" width="224" height="78" rx="10" fill="#1e293b" stroke="#475569"/>
+            <text x="300" y="412" fill="#fda4af" font-size="10" font-weight="bold">BOD-10 · Etiquetado</text>
+            <text x="300" y="426" fill="#94a3b8" font-size="9">Etiquetadora y Encajonadora</text>
+            <text id="svg-val-BOD-10" x="300" y="452" fill="#ffffff" font-size="14" font-weight="bold">-- kWh</text>
+            <circle id="svg-dot-BOD-10" cx="496" cy="408" r="4.5" fill="#10b981"/>
+          </g>
+
+          <!-- Servicios auxiliares y zonas de apoyo en Nave 1 -->
+          <text x="48" y="498" fill="#cbd5e1" font-size="10" font-weight="bold">SERVICIOS AUXILIARES, AGUA, LOGÍSTICA Y EDIFICIO SOCIAL</text>
+
+          <g class="meter-node" data-code="BOD-11">
+            <rect class="node-box" x="48" y="510" width="145" height="62" rx="8" fill="#1e293b" stroke="#334155"/>
+            <text x="58" y="528" fill="#cbd5e1" font-size="9.5" font-weight="bold">BOD-11 · Compresor</text>
+            <text id="svg-val-BOD-11" x="58" y="552" fill="#ffffff" font-size="12" font-weight="bold">-- kWh</text>
+            <circle id="svg-dot-BOD-11" cx="180" cy="524" r="4" fill="#10b981"/>
+          </g>
+
+          <g class="meter-node" data-code="BOD-12">
+            <rect class="node-box" x="205" y="510" width="145" height="62" rx="8" fill="#1e293b" stroke="#334155"/>
+            <text x="215" y="528" fill="#cbd5e1" font-size="9.5" font-weight="bold">BOD-12 · Caldera CIP</text>
+            <text id="svg-val-BOD-12" x="215" y="552" fill="#ffffff" font-size="12" font-weight="bold">-- kWh</text>
+            <circle id="svg-dot-BOD-12" cx="337" cy="524" r="4" fill="#10b981"/>
+          </g>
+
+          <g class="meter-node" data-code="BOD-13">
+            <rect class="node-box" x="362" y="510" width="150" height="62" rx="8" fill="#1e293b" stroke="#334155"/>
+            <text x="372" y="528" fill="#cbd5e1" font-size="9.5" font-weight="bold">BOD-13 · EDAR</text>
+            <text id="svg-val-BOD-13" x="372" y="552" fill="#ffffff" font-size="12" font-weight="bold">-- kWh</text>
+            <circle id="svg-dot-BOD-13" cx="498" cy="524" r="4" fill="#10b981"/>
+          </g>
+
+          <g class="meter-node" data-code="BOD-14">
+            <rect class="node-box" x="48" y="582" width="145" height="62" rx="8" fill="#1e293b" stroke="#334155"/>
+            <text x="58" y="600" fill="#cbd5e1" font-size="9.5" font-weight="bold">BOD-14 · Bombeo Agua</text>
+            <text id="svg-val-BOD-14" x="58" y="624" fill="#ffffff" font-size="12" font-weight="bold">-- kWh</text>
+            <circle id="svg-dot-BOD-14" cx="180" cy="596" r="4" fill="#10b981"/>
+          </g>
+
+          <g class="meter-node" data-code="BOD-15">
+            <rect class="node-box" x="205" y="582" width="145" height="62" rx="8" fill="#1e293b" stroke="#334155"/>
+            <text x="215" y="600" fill="#cbd5e1" font-size="9.5" font-weight="bold">BOD-15 · Logística</text>
+            <text id="svg-val-BOD-15" x="215" y="624" fill="#ffffff" font-size="12" font-weight="bold">-- kWh</text>
+            <circle id="svg-dot-BOD-15" cx="337" cy="596" r="4" fill="#10b981"/>
+          </g>
+
+          <g class="meter-node" data-code="BOD-17">
+            <rect class="node-box" x="362" y="582" width="150" height="62" rx="8" fill="#1e293b" stroke="#334155"/>
+            <text x="372" y="600" fill="#cbd5e1" font-size="9.5" font-weight="bold">BOD-17 · Luz Exterior</text>
+            <text id="svg-val-BOD-17" x="372" y="624" fill="#ffffff" font-size="12" font-weight="bold">-- kWh</text>
+            <circle id="svg-dot-BOD-17" cx="498" cy="596" r="4" fill="#10b981"/>
+          </g>
+
+          <g class="meter-node" data-code="BOD-18">
+            <rect class="node-box" x="48" y="654" width="145" height="62" rx="8" fill="#1e293b" stroke="#334155"/>
+            <text x="58" y="672" fill="#cbd5e1" font-size="9.5" font-weight="bold">BOD-18 · Oficinas/CPD</text>
+            <text id="svg-val-BOD-18" x="58" y="696" fill="#ffffff" font-size="12" font-weight="bold">-- kWh</text>
+            <circle id="svg-dot-BOD-18" cx="180" cy="668" r="4" fill="#10b981"/>
+          </g>
+
+          <g class="meter-node" data-code="BOD-19">
+            <rect class="node-box" x="205" y="654" width="145" height="62" rx="8" fill="#1e293b" stroke="#334155"/>
+            <text x="215" y="672" fill="#cbd5e1" font-size="9.5" font-weight="bold">BOD-19 · Sala Catas</text>
+            <text id="svg-val-BOD-19" x="215" y="696" fill="#ffffff" font-size="12" font-weight="bold">-- kWh</text>
+            <circle id="svg-dot-BOD-19" cx="337" cy="668" r="4" fill="#10b981"/>
+          </g>
+
+          <g class="meter-node" data-code="BOD-20">
+            <rect class="node-box" x="362" y="654" width="150" height="62" rx="8" fill="#1e293b" stroke="#334155"/>
+            <text x="372" y="672" fill="#cbd5e1" font-size="9.5" font-weight="bold">BOD-20 · Laboratorio</text>
+            <text id="svg-val-BOD-20" x="372" y="696" fill="#ffffff" font-size="12" font-weight="bold">-- kWh</text>
+            <circle id="svg-dot-BOD-20" cx="498" cy="668" r="4" fill="#10b981"/>
+          </g>
+
+          <!-- ==================== NAVE 2: BODEGA DE FERMENTACIÓN ==================== -->
+          <rect x="556" y="238" width="374" height="498" rx="16" fill="#0f172a" stroke="#334155" stroke-width="1.8"/>
+          <text x="574" y="264" fill="#fb7185" font-size="13" font-weight="bold">2. BODEGA DE FERMENTACIÓN</text>
+          <text x="574" y="280" fill="#94a3b8" font-size="10">Depósitos inoxidables con control térmico y planta de frío</text>
+
+          <!-- Depósitos de Fermentación Blancos (BOD-04) -->
+          <g class="meter-node" data-code="BOD-04">
+            <rect class="node-box" x="574" y="300" width="338" height="145" rx="12" fill="#1e293b" stroke="#475569"/>
+            <text x="590" y="322" fill="#bae6fd" font-size="11" font-weight="bold">BOD-04 · Depósitos Fermentación Blancos</text>
+            <!-- 4 depósitos inox -->
+            <g transform="translate(592,338)">
+              <rect x="0" y="10" width="36" height="62" rx="6" fill="url(#tankGrad)" stroke="#94a3b8"/>
+              <path d="M0 14 Q18 0 36 14" fill="#475569" stroke="#94a3b8"/>
+              <rect x="46" y="10" width="36" height="62" rx="6" fill="url(#tankGrad)" stroke="#94a3b8"/>
+              <path d="M46 14 Q64 0 82 14" fill="#475569" stroke="#94a3b8"/>
+              <rect x="92" y="10" width="36" height="62" rx="6" fill="url(#tankGrad)" stroke="#94a3b8"/>
+              <path d="M92 14 Q110 0 128 14" fill="#475569" stroke="#94a3b8"/>
+              <rect x="138" y="10" width="36" height="62" rx="6" fill="url(#tankGrad)" stroke="#94a3b8"/>
+              <path d="M138 14 Q156 0 174 14" fill="#475569" stroke="#94a3b8"/>
+            </g>
+            <text id="svg-val-BOD-04" x="784" y="375" fill="#ffffff" font-size="15" font-weight="bold">-- kWh</text>
+            <text id="svg-sub-BOD-04" x="784" y="394" fill="#94a3b8" font-size="10">Media: -- kW</text>
+            <circle id="svg-dot-BOD-04" cx="894" cy="318" r="5" fill="#10b981"/>
+          </g>
+
+          <!-- Depósitos de Fermentación Tintos (BOD-05) -->
+          <g class="meter-node" data-code="BOD-05">
+            <rect class="node-box" x="574" y="460" width="338" height="145" rx="12" fill="#1e293b" stroke="#475569"/>
+            <text x="590" y="482" fill="#fda4af" font-size="11" font-weight="bold">BOD-05 · Depósitos Fermentación Tintos</text>
+            <g transform="translate(592,498)">
+              <rect x="0" y="10" width="36" height="62" rx="6" fill="url(#tankGrad)" stroke="#fb7185"/>
+              <path d="M0 14 Q18 0 36 14" fill="#881337" stroke="#fb7185"/>
+              <rect x="46" y="10" width="36" height="62" rx="6" fill="url(#tankGrad)" stroke="#fb7185"/>
+              <path d="M46 14 Q64 0 82 14" fill="#881337" stroke="#fb7185"/>
+              <rect x="92" y="10" width="36" height="62" rx="6" fill="url(#tankGrad)" stroke="#fb7185"/>
+              <path d="M92 14 Q110 0 128 14" fill="#881337" stroke="#fb7185"/>
+              <rect x="138" y="10" width="36" height="62" rx="6" fill="url(#tankGrad)" stroke="#fb7185"/>
+              <path d="M138 14 Q156 0 174 14" fill="#881337" stroke="#fb7185"/>
+            </g>
+            <text id="svg-val-BOD-05" x="784" y="535" fill="#ffffff" font-size="15" font-weight="bold">-- kWh</text>
+            <text id="svg-sub-BOD-05" x="784" y="554" fill="#94a3b8" font-size="10">Media: -- kW</text>
+            <circle id="svg-dot-BOD-05" cx="894" cy="478" r="5" fill="#10b981"/>
+          </g>
+
+          <!-- Planta de Frío y Glicol (BOD-06) -->
+          <g class="meter-node" data-code="BOD-06">
+            <rect class="node-box" x="574" y="620" width="338" height="96" rx="12" fill="#0c4a6e" fill-opacity="0.4" stroke="#0284c7" stroke-width="1.5"/>
+            <text x="590" y="644" fill="#38bdf8" font-size="11" font-weight="bold">BOD-06 · Planta de Frío (Chillers Glicol)</text>
+            <text x="590" y="660" fill="#94a3b8" font-size="9.5">Mayor consumidor térmico continuo de fermentación</text>
+            <text id="svg-val-BOD-06" x="590" y="692" fill="#ffffff" font-size="16" font-weight="bold">-- kWh</text>
+            <text id="svg-sub-BOD-06" x="740" y="692" fill="#bae6fd" font-size="10.5">Pico: -- kW</text>
+            <circle id="svg-dot-BOD-06" cx="894" cy="640" r="5" fill="#10b981"/>
+          </g>
+
+          <!-- ==================== NAVE 3: SALA DE BARRICAS DE ROBLE (BAJO CONSUMO LUMÍNICO) ==================== -->
+          <rect x="954" y="238" width="336" height="498" rx="16" fill="#0f172a" stroke="#78350f" stroke-width="1.8"/>
+          <text x="972" y="264" fill="#fbbf24" font-size="13" font-weight="bold">3. SALA DE BARRICAS DE ROBLE</text>
+          <text x="972" y="280" fill="#94a3b8" font-size="10">Reposo y crianza · Iluminación tenue (bajo consumo)</text>
+
+          <!-- Indicador visual de bajo consumo de luz -->
+          <rect x="972" y="294" width="300" height="32" rx="8" fill="#064e3b" fill-opacity="0.4" stroke="#10b981" stroke-opacity="0.5"/>
+          <text x="1122" y="314" text-anchor="middle" fill="#6ee7b7" font-size="10" font-weight="bold">
+            ZONA DE PENUMBRA · CONSUMO LUMÍNICO MÍNIMO
+          </text>
+
+          <!-- Dibujo de barricas de roble reposando -->
+          <g class="meter-node" data-code="BOD-07">
+            <rect class="node-box" x="972" y="340" width="300" height="190" rx="12" fill="#1c1917" stroke="#92400e"/>
+            <text x="988" y="362" fill="#fcd34d" font-size="11" font-weight="bold">BOD-07 · Crianza en Barricas</text>
+            <text x="988" y="377" fill="#a8a29e" font-size="9.5">14 °C / 75% HR · Reposo de vino en roble</text>
+
+            <!-- Barricas (2 filas de 4) -->
+            <g transform="translate(995,392)">
+              <ellipse cx="26" cy="22" rx="22" ry="16" fill="#78350f" stroke="#d97706" stroke-width="1.3"/>
+              <line x1="15" y1="7" x2="15" y2="37" stroke="#451a03" stroke-width="2"/>
+              <line x1="37" y1="7" x2="37" y2="37" stroke="#451a03" stroke-width="2"/>
+
+              <ellipse cx="86" cy="22" rx="22" ry="16" fill="#78350f" stroke="#d97706" stroke-width="1.3"/>
+              <line x1="75" y1="7" x2="75" y2="37" stroke="#451a03" stroke-width="2"/>
+              <line x1="97" y1="7" x2="97" y2="37" stroke="#451a03" stroke-width="2"/>
+
+              <ellipse cx="146" cy="22" rx="22" ry="16" fill="#78350f" stroke="#d97706" stroke-width="1.3"/>
+              <line x1="135" y1="7" x2="135" y2="37" stroke="#451a03" stroke-width="2"/>
+              <line x1="157" y1="7" x2="157" y2="37" stroke="#451a03" stroke-width="2"/>
+
+              <ellipse cx="206" cy="22" rx="22" ry="16" fill="#78350f" stroke="#d97706" stroke-width="1.3"/>
+              <line x1="195" y1="7" x2="195" y2="37" stroke="#451a03" stroke-width="2"/>
+              <line x1="217" y1="7" x2="217" y2="37" stroke="#451a03" stroke-width="2"/>
+
+              <ellipse cx="26" cy="64" rx="22" ry="16" fill="#78350f" stroke="#d97706" stroke-width="1.3"/>
+              <line x1="15" y1="49" x2="15" y2="79" stroke="#451a03" stroke-width="2"/>
+              <line x1="37" y1="49" x2="37" y2="79" stroke="#451a03" stroke-width="2"/>
+
+              <ellipse cx="86" cy="64" rx="22" ry="16" fill="#78350f" stroke="#d97706" stroke-width="1.3"/>
+              <line x1="75" y1="49" x2="75" y2="79" stroke="#451a03" stroke-width="2"/>
+              <line x1="97" y1="49" x2="97" y2="79" stroke="#451a03" stroke-width="2"/>
+
+              <ellipse cx="146" cy="64" rx="22" ry="16" fill="#78350f" stroke="#d97706" stroke-width="1.3"/>
+              <line x1="135" y1="49" x2="135" y2="79" stroke="#451a03" stroke-width="2"/>
+              <line x1="157" y1="49" x2="157" y2="79" stroke="#451a03" stroke-width="2"/>
+
+              <ellipse cx="206" cy="64" rx="22" ry="16" fill="#78350f" stroke="#d97706" stroke-width="1.3"/>
+              <line x1="195" y1="49" x2="195" y2="79" stroke="#451a03" stroke-width="2"/>
+              <line x1="217" y1="49" x2="217" y2="79" stroke="#451a03" stroke-width="2"/>
+            </g>
+
+            <text id="svg-val-BOD-07" x="988" y="510" fill="#ffffff" font-size="14" font-weight="bold">-- kWh</text>
+            <text id="svg-sub-BOD-07" x="1135" y="510" fill="#d6d3d1" font-size="10">Media: -- kW</text>
+            <circle id="svg-dot-BOD-07" cx="1254" cy="358" r="5" fill="#10b981"/>
+          </g>
+
+          <!-- Botellero Climatizado (BOD-08) -->
+          <g class="meter-node" data-code="BOD-08">
+            <rect class="node-box" x="972" y="544" width="300" height="78" rx="10" fill="#1e293b" stroke="#475569"/>
+            <text x="988" y="566" fill="#fcd34d" font-size="10.5" font-weight="bold">BOD-08 · Botellero y Guarda</text>
+            <text x="988" y="582" fill="#94a3b8" font-size="9.5">Conservación en botella (baja carga)</text>
+            <text id="svg-val-BOD-08" x="988" y="608" fill="#ffffff" font-size="14" font-weight="bold">-- kWh</text>
+            <circle id="svg-dot-BOD-08" cx="1254" cy="562" r="4.5" fill="#10b981"/>
+          </g>
+
+          <!-- Iluminación Naves / Penumbra (BOD-16) -->
+          <g class="meter-node" data-code="BOD-16">
+            <rect class="node-box" x="972" y="636" width="300" height="80" rx="10" fill="#1e293b" stroke="#10b981" stroke-opacity="0.6"/>
+            <text x="988" y="658" fill="#6ee7b7" font-size="10.5" font-weight="bold">BOD-16 · Iluminación LED Naves</text>
+            <text x="988" y="674" fill="#94a3b8" font-size="9.5">Consumo reducido en zona de reposo y pasillos</text>
+            <text id="svg-val-BOD-16" x="988" y="700" fill="#6ee7b7" font-size="14" font-weight="bold">-- kWh</text>
+            <circle id="svg-dot-BOD-16" cx="1254" cy="654" r="4.5" fill="#10b981"/>
+          </g>
+        </svg>
+      </div>
+    </section>
+
+    <!-- Panel derecho: Inspector de Variables SQL del punto seleccionado -->
+    <aside class="xl:col-span-3 bg-slate-900/90 border border-slate-800 rounded-2xl p-5 flex flex-col justify-between space-y-4">
+      <div class="space-y-4">
+        <div class="flex items-center justify-between">
+          <h2 class="text-sm font-bold uppercase tracking-wider text-slate-300">Variables SQL del Punto</h2>
+          <span id="inspCode" class="px-2 py-0.5 text-xs font-mono font-bold rounded bg-cyan-500/20 text-cyan-300 border border-cyan-500/30">ENT-001</span>
+        </div>
+
+        <div>
+          <h3 id="inspName" class="text-base font-bold text-white">Selecciona un punto del plano</h3>
+          <p id="inspDesc" class="text-xs text-slate-400 mt-1">Haz clic en la estación MT/BT, placas solares o cualquier zona de la bodega.</p>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2.5">
+          <div class="bg-slate-950/80 border border-slate-800 rounded-xl p-3">
+            <div class="text-[11px] text-slate-400">Última lectura</div>
+            <div id="inspLast" class="text-base font-bold text-cyan-300 mt-0.5">—</div>
+          </div>
+          <div class="bg-slate-950/80 border border-slate-800 rounded-xl p-3">
+            <div class="text-[11px] text-slate-400">Total periodo</div>
+            <div id="inspTotal" class="text-base font-bold text-white mt-0.5">—</div>
+          </div>
+          <div class="bg-slate-950/80 border border-slate-800 rounded-xl p-3">
+            <div class="text-[11px] text-slate-400">Potencia Media</div>
+            <div id="inspAvgKw" class="text-sm font-semibold text-slate-200 mt-0.5">—</div>
+          </div>
+          <div class="bg-slate-950/80 border border-slate-800 rounded-xl p-3">
+            <div class="text-[11px] text-slate-400">Pico Máximo</div>
+            <div id="inspPeakKw" class="text-sm font-semibold text-amber-300 mt-0.5">—</div>
+          </div>
+          <div class="bg-slate-950/80 border border-slate-800 rounded-xl p-3">
+            <div class="text-[11px] text-slate-400">Factor Potencia</div>
+            <div id="inspPf" class="text-sm font-semibold text-slate-200 mt-0.5">—</div>
+          </div>
+          <div class="bg-slate-950/80 border border-slate-800 rounded-xl p-3">
+            <div class="text-[11px] text-slate-400">Tensión Media</div>
+            <div id="inspVolt" class="text-sm font-semibold text-slate-200 mt-0.5">—</div>
+          </div>
+        </div>
+
+        <!-- Mapeo de columnas SQL -->
+        <div class="bg-slate-950 border border-slate-800 rounded-xl p-3.5">
+          <div class="flex items-center gap-1.5 text-xs font-semibold text-emerald-400 mb-2">
+            <i data-lucide="database" class="w-3.5 h-3.5"></i>
+            Mapeo de Variables SQL
+          </div>
+          <ul class="space-y-1.5 text-[11px] font-mono text-slate-300">
+            <li class="flex justify-between"><span>puntos_medicion.codigo</span><span id="sqlColCode" class="text-cyan-300">ENT-001</span></li>
+            <li class="flex justify-between"><span>lecturas_energia.energia_kwh</span><span id="sqlColKwh" class="text-amber-300">—</span></li>
+            <li class="flex justify-between"><span>lecturas_energia.potencia_kw</span><span id="sqlColKw" class="text-amber-300">—</span></li>
+            <li class="flex justify-between"><span>lecturas_energia.factor_potencia</span><span id="sqlColPf" class="text-slate-200">—</span></li>
+            <li class="flex justify-between"><span>lecturas_energia.voltaje_v</span><span id="sqlColVolt" class="text-slate-200">—</span></li>
+            <li class="flex justify-between"><span>lecturas_energia.estado</span><span id="sqlColEstado" class="text-emerald-400">—</span></li>
+          </ul>
+        </div>
+      </div>
+
+      <a href="/" class="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-xs font-semibold text-white transition">
+        <i data-lucide="bar-chart-3" class="w-4 h-4"></i>
+        Ver Gráficos Históricos en Dashboard
+      </a>
+    </aside>
+  </main>
+
+  <script src="/planta.js"></script>
+</body>
+</html>

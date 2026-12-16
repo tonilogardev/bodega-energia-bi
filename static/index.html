@@ -1,0 +1,340 @@
+<!DOCTYPE html>
+<html lang="es" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Bodega Energía BI — Dashboard SQL de Rendimientos Energéticos</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <link rel="stylesheet" href="/styles.css" />
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            wine: {
+              500: '#be123c',
+              600: '#9f1239',
+              900: '#4c0519',
+            }
+          }
+        }
+      }
+    };
+  </script>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen antialiased selection:bg-rose-600/30">
+  <!-- Barra superior -->
+  <header class="sticky top-0 z-30 border-b border-slate-800/80 bg-slate-950/90 backdrop-blur-md">
+    <div class="max-w-[1440px] mx-auto px-4 sm:px-6 py-3.5 flex flex-wrap items-center justify-between gap-4">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-rose-600 to-amber-500 flex items-center justify-center shadow-lg shadow-rose-900/30">
+          <i data-lucide="wine" class="w-5 h-5 text-white"></i>
+        </div>
+        <div>
+          <div class="flex items-center gap-2">
+            <h1 class="text-lg sm:text-xl font-bold tracking-tight text-white">Bodega Energía BI</h1>
+            <span class="px-2 py-0.5 text-[11px] font-medium rounded-full bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
+              SQL Conectado
+            </span>
+          </div>
+          <p class="text-xs text-slate-400">
+            Entrada General · 2 Subestaciones Solares · 20 Puntos de Medición kWh
+          </p>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2.5">
+        <!-- Selector de rango -->
+        <div class="inline-flex rounded-lg bg-slate-900 p-1 border border-slate-800" id="rangeSelector">
+          <button data-days="1" class="range-btn px-3 py-1.5 text-xs font-medium rounded-md text-slate-400 hover:text-white transition">24h</button>
+          <button data-days="7" class="range-btn active px-3 py-1.5 text-xs font-medium rounded-md bg-rose-600 text-white shadow transition">7 Días</button>
+          <button data-days="30" class="range-btn px-3 py-1.5 text-xs font-medium rounded-md text-slate-400 hover:text-white transition">30 Días</button>
+        </div>
+
+        <!-- Filtro por zona -->
+        <select id="zoneFilter" class="bg-slate-900 border border-slate-800 text-slate-200 text-xs rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-rose-500">
+          <option value="all">Todas las zonas (20 puntos)</option>
+        </select>
+
+        <!-- Acceso al Plano SCADA de Planta -->
+        <a href="/planta.html" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-xs font-semibold text-amber-300 transition">
+          <i data-lucide="map" class="w-3.5 h-3.5"></i>
+          Plano de Planta
+        </a>
+
+        <!-- Exportar CSV -->
+        <a id="exportCsvBtn" href="/api/export/csv?days=7" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-800 text-xs font-medium text-slate-200 transition">
+          <i data-lucide="download" class="w-3.5 h-3.5 text-slate-400"></i>
+          CSV
+        </a>
+
+        <!-- Refrescar -->
+        <button id="refreshBtn" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-rose-600 hover:bg-rose-500 text-xs font-medium text-white transition shadow-sm">
+          <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+          Actualizar
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-[1440px] mx-auto px-4 sm:px-6 py-6 space-y-6">
+    <!-- Tarjetas KPI principales -->
+    <section class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+      <!-- KPI 1: Entrada General -->
+      <div class="kpi-card bg-slate-900/90 border border-slate-800 rounded-2xl p-5">
+        <div class="flex items-start justify-between">
+          <div>
+            <p class="text-xs font-medium uppercase tracking-wider text-slate-400">Entrada General Compañía</p>
+            <p class="text-2xl sm:text-3xl font-bold text-white mt-1.5" id="kpiRedKwh">—</p>
+          </div>
+          <div class="p-2.5 rounded-xl bg-cyan-500/10 border border-cyan-500/20 text-cyan-400">
+            <i data-lucide="zap" class="w-5 h-5"></i>
+          </div>
+        </div>
+        <div class="mt-4 flex items-center justify-between text-xs text-slate-400">
+          <span>Cobertura red: <strong class="text-cyan-300" id="kpiPctRed">—</strong></span>
+          <span>Pico: <strong class="text-slate-200" id="kpiRedPeak">—</strong></span>
+        </div>
+      </div>
+
+      <!-- KPI 2: Producción Solar Total -->
+      <div class="kpi-card bg-slate-900/90 border border-slate-800 rounded-2xl p-5">
+        <div class="flex items-start justify-between">
+          <div>
+            <p class="text-xs font-medium uppercase tracking-wider text-slate-400">Generación Solar (2 Sub.)</p>
+            <p class="text-2xl sm:text-3xl font-bold text-amber-400 mt-1.5" id="kpiSolarKwh">—</p>
+          </div>
+          <div class="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-400">
+            <i data-lucide="sun" class="w-5 h-5"></i>
+          </div>
+        </div>
+        <div class="mt-4 flex items-center justify-between text-xs text-slate-400">
+          <span>Autoconsumo: <strong class="text-emerald-400" id="kpiPctAuto">—</strong></span>
+          <span>CO₂ evitado: <strong class="text-slate-200" id="kpiCo2">—</strong></span>
+        </div>
+      </div>
+
+      <!-- KPI 3: Consumo Total Bodega -->
+      <div class="kpi-card bg-slate-900/90 border border-slate-800 rounded-2xl p-5">
+        <div class="flex items-start justify-between">
+          <div>
+            <p class="text-xs font-medium uppercase tracking-wider text-slate-400">Consumo 20 Puntos Bodega</p>
+            <p class="text-2xl sm:text-3xl font-bold text-white mt-1.5" id="kpiConsumoKwh">—</p>
+          </div>
+          <div class="p-2.5 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-400">
+            <i data-lucide="factory" class="w-5 h-5"></i>
+          </div>
+        </div>
+        <div class="mt-4 flex items-center justify-between text-xs text-slate-400">
+          <span>Coste estimado red: <strong class="text-rose-300" id="kpiCosteRed">—</strong></span>
+          <span>20 medidores activos</span>
+        </div>
+      </div>
+
+      <!-- KPI 4: Ahorro y Alertas -->
+      <div class="kpi-card bg-slate-900/90 border border-slate-800 rounded-2xl p-5">
+        <div class="flex items-start justify-between">
+          <div>
+            <p class="text-xs font-medium uppercase tracking-wider text-slate-400">Ahorro Solar Estimado</p>
+            <p class="text-2xl sm:text-3xl font-bold text-emerald-400 mt-1.5" id="kpiAhorro">—</p>
+          </div>
+          <div class="p-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400">
+            <i data-lucide="piggy-bank" class="w-5 h-5"></i>
+          </div>
+        </div>
+        <div class="mt-4 flex items-center justify-between text-xs text-slate-400">
+          <span>Excedente: <strong class="text-slate-200" id="kpiExcedente">—</strong></span>
+          <span>Alertas activas: <strong class="text-amber-300" id="kpiAlertas">—</strong></span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Fila central: Balance Energético + Subestaciones Solares -->
+    <section class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+      <!-- Gráfico principal -->
+      <div class="lg:col-span-8 bg-slate-900/90 border border-slate-800 rounded-2xl p-5 flex flex-col">
+        <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+          <div>
+            <h2 class="text-base font-semibold text-white">Balance Energético: Red vs Subestaciones Solares vs Consumo</h2>
+            <p class="text-xs text-slate-400">Comparativa de kWh en el periodo seleccionado desde SQL</p>
+          </div>
+          <div class="inline-flex rounded-lg bg-slate-950 p-1 border border-slate-800" id="resSelector">
+            <button data-res="hour" class="res-btn px-2.5 py-1 text-xs rounded-md text-slate-400 hover:text-white transition">Horario</button>
+            <button data-res="day" class="res-btn active px-2.5 py-1 text-xs rounded-md bg-slate-800 text-white transition">Diario</button>
+          </div>
+        </div>
+        <div class="relative flex-1 min-h-[300px]">
+          <canvas id="balanceChart"></canvas>
+        </div>
+      </div>
+
+      <!-- Subestaciones Solares 1 y 2 -->
+      <div class="lg:col-span-4 space-y-4 flex flex-col">
+        <div class="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 flex-1">
+          <div class="flex items-center justify-between mb-3">
+            <div class="flex items-center gap-2">
+              <span class="w-2.5 h-2.5 rounded-full bg-amber-400"></span>
+              <h3 class="text-sm font-semibold text-white">Subestación Solar 1 (SOL-001)</h3>
+            </div>
+            <span class="text-[11px] px-2 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/20" id="sol1Cap">165 kWp</span>
+          </div>
+          <p class="text-xs text-slate-400 mb-3">Cubierta Principal de Fermentación y Embotellado</p>
+          <div class="grid grid-cols-3 gap-2 text-center bg-slate-950/70 rounded-xl p-3 border border-slate-800/70">
+            <div>
+              <div class="text-[11px] text-slate-400">Energía</div>
+              <div class="text-sm font-bold text-amber-400 mt-0.5" id="sol1Kwh">—</div>
+            </div>
+            <div>
+              <div class="text-[11px] text-slate-400">Pico</div>
+              <div class="text-sm font-bold text-white mt-0.5" id="sol1Peak">—</div>
+            </div>
+            <div>
+              <div class="text-[11px] text-slate-400">kWh/kWp</div>
+              <div class="text-sm font-bold text-emerald-400 mt-0.5" id="sol1Yield">—</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 flex-1">
+          <div class="flex items-center justify-between mb-3">
+            <div class="flex items-center gap-2">
+              <span class="w-2.5 h-2.5 rounded-full bg-orange-400"></span>
+              <h3 class="text-sm font-semibold text-white">Subestación Solar 2 (SOL-002)</h3>
+            </div>
+            <span class="text-[11px] px-2 py-0.5 rounded bg-orange-500/15 text-orange-300 border border-orange-500/20" id="sol2Cap">100 kWp</span>
+          </div>
+          <p class="text-xs text-slate-400 mb-3">Marquesinas de Parking y Nave Logística</p>
+          <div class="grid grid-cols-3 gap-2 text-center bg-slate-950/70 rounded-xl p-3 border border-slate-800/70">
+            <div>
+              <div class="text-[11px] text-slate-400">Energía</div>
+              <div class="text-sm font-bold text-orange-400 mt-0.5" id="sol2Kwh">—</div>
+            </div>
+            <div>
+              <div class="text-[11px] text-slate-400">Pico</div>
+              <div class="text-sm font-bold text-white mt-0.5" id="sol2Peak">—</div>
+            </div>
+            <div>
+              <div class="text-[11px] text-slate-400">kWh/kWp</div>
+              <div class="text-sm font-bold text-emerald-400 mt-0.5" id="sol2Yield">—</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Fila: Consumo por Zonas + Alertas SQL -->
+    <section class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+      <div class="lg:col-span-7 bg-slate-900/90 border border-slate-800 rounded-2xl p-5">
+        <div class="mb-4">
+          <h2 class="text-base font-semibold text-white">Consumo por Área de la Fábrica de Vinos</h2>
+          <p class="text-xs text-slate-400">Agregación SQL (GROUP BY zona) de los 20 puntos de medición</p>
+        </div>
+        <div class="relative h-[280px]">
+          <canvas id="zonesChart"></canvas>
+        </div>
+      </div>
+
+      <div class="lg:col-span-5 bg-slate-900/90 border border-slate-800 rounded-2xl p-5 flex flex-col">
+        <div class="flex items-center justify-between mb-3">
+          <div>
+            <h2 class="text-base font-semibold text-white">Alertas y Picos Recientes</h2>
+            <p class="text-xs text-slate-400">Registros de `alertas_energeticas` en SQL</p>
+          </div>
+          <i data-lucide="alert-triangle" class="w-4 h-4 text-amber-400"></i>
+        </div>
+        <div id="alertsList" class="space-y-2.5 overflow-y-auto max-h-[280px] pr-1">
+          <!-- Rellenado dinámicamente -->
+        </div>
+      </div>
+    </section>
+
+    <!-- Tabla completa de Puntos de Medición -->
+    <section class="bg-slate-900/90 border border-slate-800 rounded-2xl p-5">
+      <div class="flex flex-wrap items-center justify-between gap-4 mb-4">
+        <div>
+          <h2 class="text-base font-semibold text-white">Puntos de Medición kWh (Entrada + 2 Solares + 20 Puntos Bodega)</h2>
+          <p class="text-xs text-slate-400">Haz clic en cualquier fila para inspeccionar su curva individual desde la base de datos SQL</p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <div class="inline-flex rounded-lg bg-slate-950 p-1 border border-slate-800" id="typeFilter">
+            <button data-type="all" class="type-btn active px-2.5 py-1 text-xs rounded-md bg-slate-800 text-white">Todos (23)</button>
+            <button data-type="consumo" class="type-btn px-2.5 py-1 text-xs rounded-md text-slate-400 hover:text-white">20 Puntos Bodega</button>
+            <button data-type="solar" class="type-btn px-2.5 py-1 text-xs rounded-md text-slate-400 hover:text-white">Solares (2)</button>
+            <button data-type="red_general" class="type-btn px-2.5 py-1 text-xs rounded-md text-slate-400 hover:text-white">Entrada (1)</button>
+          </div>
+          <div class="relative">
+            <i data-lucide="search" class="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2"></i>
+            <input id="searchInput" type="text" placeholder="Buscar código o punto..." class="bg-slate-950 border border-slate-800 rounded-lg pl-8 pr-3 py-1.5 text-xs text-slate-200 placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-rose-500 w-52" />
+          </div>
+        </div>
+      </div>
+
+      <div class="overflow-x-auto">
+        <table class="w-full text-left border-collapse">
+          <thead>
+            <tr class="border-b border-slate-800 text-[11px] uppercase tracking-wider text-slate-400">
+              <th class="py-3 px-3">Código</th>
+              <th class="py-3 px-3">Punto de Medición</th>
+              <th class="py-3 px-3">Zona</th>
+              <th class="py-3 px-3 text-right">Total kWh</th>
+              <th class="py-3 px-3 text-right">Media kW</th>
+              <th class="py-3 px-3 text-right">Pico kW</th>
+              <th class="py-3 px-3 text-right">Última (kWh)</th>
+              <th class="py-3 px-3 text-right">Cos φ</th>
+              <th class="py-3 px-3 text-right">% Bodega</th>
+              <th class="py-3 px-3 text-center">Estado</th>
+            </tr>
+          </thead>
+          <tbody id="metersTableBody" class="divide-y divide-slate-800/70 text-xs">
+            <!-- Rellenado dinámicamente -->
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <!-- Modal de detalle de punto -->
+  <div id="meterModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/70 backdrop-blur-sm p-4">
+    <div class="bg-slate-900 border border-slate-700 rounded-2xl max-w-4xl w-full p-6 shadow-2xl">
+      <div class="flex items-start justify-between gap-4 mb-4">
+        <div>
+          <div class="flex items-center gap-2">
+            <span id="modalCode" class="px-2 py-0.5 text-xs font-mono font-semibold rounded bg-rose-500/20 text-rose-300 border border-rose-500/30">BOD-01</span>
+            <h3 id="modalTitle" class="text-lg font-bold text-white">Detalle del Punto</h3>
+          </div>
+          <p id="modalDesc" class="text-xs text-slate-400 mt-1"></p>
+        </div>
+        <button id="closeModalBtn" class="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-4">
+        <div class="bg-slate-950/70 border border-slate-800 rounded-xl p-3">
+          <div class="text-[11px] text-slate-400">Zona</div>
+          <div id="modalZona" class="text-sm font-semibold text-white mt-0.5">—</div>
+        </div>
+        <div class="bg-slate-950/70 border border-slate-800 rounded-xl p-3">
+          <div class="text-[11px] text-slate-400">Potencia Nominal</div>
+          <div id="modalNominal" class="text-sm font-semibold text-white mt-0.5">—</div>
+        </div>
+        <div class="bg-slate-950/70 border border-slate-800 rounded-xl p-3">
+          <div class="text-[11px] text-slate-400">Umbral Alerta</div>
+          <div id="modalUmbral" class="text-sm font-semibold text-amber-300 mt-0.5">—</div>
+        </div>
+        <div class="bg-slate-950/70 border border-slate-800 rounded-xl p-3">
+          <div class="text-[11px] text-slate-400">Lecturas cargadas</div>
+          <div id="modalCount" class="text-sm font-semibold text-emerald-400 mt-0.5">—</div>
+        </div>
+      </div>
+      <div class="h-[280px]">
+        <canvas id="modalChart"></canvas>
+      </div>
+    </div>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>
